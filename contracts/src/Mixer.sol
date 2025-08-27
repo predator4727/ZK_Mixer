@@ -1,4 +1,4 @@
-// SPDX-Identifier-Licence: MIT
+// SPDX-Identifier-License: MIT
 
 pragma solidity ^0.8.24;
 
@@ -33,7 +33,8 @@ contract Mixer {
         if (msg.value != DENOMINATION) {
             revert Mixer__DepositAmountNotCorrect(msg.value, DENOMINATION);
         }
-        // add a commitment to data structure containing all of the commitments
+        // add a commitment to the on-chain incremental Merkle Tree containing all of the commitments
+        _insert(_commitment);
         s_commitments[_commitment] = true;
     }
 
