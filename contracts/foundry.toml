@@ -6,8 +6,8 @@ ignored_paths = ['contracts/old_contracts',
                 'contracts/old_scripts']
 
 mappings = [
-    'forge-std/=contracts/lib/forge-std/src',
-    'poseidon2-evm/=contracts/lib/poseidon2-evm/src',
+    '@forge-std/=contracts/lib/forge-std/src',
+    '@poseidon2-evm/=contracts/lib/poseidon2-evm/src',
 ]
 
 # See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options

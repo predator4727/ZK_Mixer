@@ -2,17 +2,21 @@
 
 pragma solidity ^0.8.24;
 
-import {Poseidon2} from "./Poseidon2.sol";
+import {Poseidon2, Field} from "@poseidon2-evm/Poseidon2.sol";
 
 contract IncrementalMerkleTree {
     uint32 public immutable i_depth; // depth of the Merkle tree
     Poseidon2 public immutable i_hasher; // instance of the contract which has the Poseidon hash logic
     bytes32 public s_root; // current root of the Merkle tree
 
+    uint32 public s_nextLeafIndex;
+
+    mapping(uint32 => bytes32) public s_cashedSubtrees;
 
     error IncrementalMerkleTree__DepthShouldBeGreaterThanZero(uint32 depth);
     error IncrementalMerkleTree__DepthShouldBeLessThan32(uint32 depth);
     error IncrementalMerkleTree__IndexOutOfBounds(uint256 index);
+    error IncrementalMerkleTree__MerkleTreeFull(uint256 index);
 
 
     constructor(uint32 _depth, Poseidon2 _hasher) {
@@ -27,7 +31,44 @@ contract IncrementalMerkleTree {
 
         // initialise the Merkle tree with zeros (precompute all the "zero" subtrees)
         // store the initial root in storage
-        s_root = zeros(_depth); // store the ID 0 root as the depth 0, zero tree
+        s_root = zeros(_depth - 1); // store the ID 0 root as the depth 0, zero tree
+    }
+    
+
+    function _insert(bytes32 _leaf) internal returns (uint32) {
+        // add to the incremental merkle tree
+        uint32 _nextLeafIndex = s_nextLeafIndex;
+        // check that the index of the leaf being added within the maximum index
+        if (_nextLeafIndex == uint32(2) ** i_depth) {
+            revert IncrementalMerkleTree__MerkleTreeFull(_nextLeafIndex);
+        }
+        // do this all the way up the tree
+        uint32 currentIndex = _nextLeafIndex;
+        bytes32 currentHash = _leaf;
+        bytes32 left;
+        bytes32 right;
+        for (uint32 i = 0; i < i_depth; i++) {
+            if (currentIndex % 2 == 0) {
+                // - if even, we need to put it on left of the hash and zero tree on the right and store the result as cashed subtree
+                left = currentHash;
+                right = zeros(i);
+                s_cashedSubtrees[i] = currentHash;
+            } else {
+                // - if odd, we need the leaf on the right and cashed subtree on the left
+                left = s_cashedSubtrees[i];
+                right = currentHash;
+            }
+            // do the hash
+            bytes32 currentHash = Field.toBytes32(i_hasher.hash_2(Field.toField(left), Field.toField(right)));
+            // update the currentIndex
+            currentIndex /= 2;
+        }
+        // store the final root in the storage
+        s_root = currentHash;
+        // increment the nextLeafIndex
+        s_nextLeafIndex = _nextLeafIndex + 1;
+
+        return _nextLeafIndex;
     }
 
 
@@ -76,9 +117,4 @@ contract IncrementalMerkleTree {
         else if (i == 31) return bytes32(0x213fb841f9de06958cf4403477bdbff7c59d6249daabfee147f853db7c808082);
         else revert IncrementalMerkleTree__IndexOutOfBounds(i);
     }   
-
-
-    function _insert(bytes32 _leaf) internal {
-        // insert the commitment into the merkle tree
-    }
 }
