@@ -2,12 +2,27 @@
 
 pragma solidity ^0.8.24;
 
-import {Poseidon2, Field} from "@poseidon2-evm/Poseidon2.sol";
+/**
+ * @title Incremental Merkle Tree
+ * @notice This contracts implements an incremental Merkle tree using Poseidon2 hashing.
+ * @dev A data structure that allows for efficient incremental updates and proofs of membership.
+ * @dev The original design and cryptographic structure are inspired by Tornado Cash:
+ *      https://github.com/tornadocash/tornado-core
+ * @notice Do not deploy this contract to mainnet or use it for handling real funds.
+ *         This contract is unaudited and intended for demonstration only.
+ */
+
+import { Poseidon2 } from "@poseidon/Poseidon2.sol";
+import { Field } from "@poseidon/Field.sol";
 
 contract IncrementalMerkleTree {
     uint32 public immutable i_depth; // depth of the Merkle tree
     Poseidon2 public immutable i_hasher; // instance of the contract which has the Poseidon hash logic
-    bytes32 public s_root; // current root of the Merkle tree
+    
+    // index -> root
+    mapping(uint256 => bytes32) public s_roots; // current root of the Merkle tree
+    uint32 public constant ROOT_HISTORY_SIZE = 30;
+    uint32 public s_currentRootIndex;
 
     uint32 public s_nextLeafIndex;
 
@@ -31,10 +46,12 @@ contract IncrementalMerkleTree {
 
         // initialise the Merkle tree with zeros (precompute all the "zero" subtrees)
         // store the initial root in storage
-        s_root = zeros(_depth - 1); // store the ID 0 root as the depth 0, zero tree
+        s_roots[0] = zeros(_depth); // store the ID 0 root as the depth 0, zero tree
     }
     
-
+    /// @notice Inserts a new leaf into the Merkle tree
+    /// @param _leaf The leaf to insert, which is poseidon hash of the nullifier and secret
+    /// @return The index of the inserted leaf that was inserted
     function _insert(bytes32 _leaf) internal returns (uint32) {
         // add to the incremental merkle tree
         uint32 _nextLeafIndex = s_nextLeafIndex;
@@ -59,16 +76,42 @@ contract IncrementalMerkleTree {
                 right = currentHash;
             }
             // do the hash
-            bytes32 currentHash = Field.toBytes32(i_hasher.hash_2(Field.toField(left), Field.toField(right)));
+            currentHash = Field.toBytes32(i_hasher.hash_2(Field.toField(left), Field.toField(right)));
             // update the currentIndex
             currentIndex /= 2;
         }
         // store the final root in the storage
-        s_root = currentHash;
+        uint32 newRootIndex = (s_currentRootIndex + 1) % ROOT_HISTORY_SIZE; // it cannot be greater than 30
+        s_currentRootIndex = newRootIndex;
+        s_roots[newRootIndex] = currentHash;
         // increment the nextLeafIndex
         s_nextLeafIndex = _nextLeafIndex + 1;
 
         return _nextLeafIndex;
+    }
+
+    /// @notice Returns whether the root is a valid historical root of the incremental merkle tree
+    /// @param _root The root to check
+    /// @return True if root is known, otherwise false
+    function isKnownRoot(bytes32 _root) public view returns (bool) {
+        // check if the root is zero
+        if (_root == bytes32(0)) {
+            return false;
+        }
+
+        // check if one of the historical roots is equal to the given root
+        uint32 _currentRootIndex = s_currentRootIndex; // cash the result so we don't have to read it multiple times
+        uint32 i = _currentRootIndex; // show the diagram:)
+        do {
+            if (s_roots[i] == _root) {
+                return true;
+            }
+            if (i == 0) {
+                i = ROOT_HISTORY_SIZE;
+            }
+            i--;
+        } while (i != _currentRootIndex);
+        return false;
     }
 
 
@@ -76,7 +119,7 @@ contract IncrementalMerkleTree {
     /// @notice Returns the root of a subtree at the given depth
     /// @param i The depth of the subtree root to return
     /// @return The root of the given subtree
-    function zeros(uint32 i) public view returns (bytes32) {
+    function zeros(uint32 i) public pure returns (bytes32) {
         // from poseidon2: uint256 constant PRIME = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001;
         // cast --to-dec 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
         // from chisel: bytes32(uint256(keccak256("cyfrin")) % 21888242871839275222246405745257275088548364400416034343698204186575808495617) = 0x0d823319708ab99ec915efd4f7e03d11ca1790918e8f04cd14100aceca2aa9ff
