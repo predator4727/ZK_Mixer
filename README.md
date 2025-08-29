@@ -26,7 +26,7 @@ Zero Knowledge Proofs (ZKPs) allow a prover to convince a verifier that a specif
 ### 1. Clone the repo
 
 ```bash
-git clone https://github.com/Cyfrin/zk-mixer-cu.git
+git clone https://github.com/predator4727/ZK_Mixer.git
 ```
 
 ### 2. Install the dependencies
